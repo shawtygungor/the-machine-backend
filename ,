@@ -1,0 +1,33 @@
+services:
+  the-machine-db:
+    container_name: the-machine-db
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB:
+      POSTGRES_USER:
+      POSTGRES_PASSWORD:
+    ports:
+      - "${DB_PORT:-5434}:5432"
+
+    volumes:
+      - the-machine-db-data:/var/lib/postgresql/data
+
+  the-machine-backend:
+    image: the-machine-backend
+    restart: unless-stopped
+    build:
+      dockerfile: Dockerfile
+    env_file:
+      - .env
+    depends-on:
+      - the-machine-db:
+          condition: service_healthy
+      - redis:
+          condition: service_healthy
+    networks:
+      - public
+      - private
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.the-machine-api.rule=Host(`the-machine.localhost`)

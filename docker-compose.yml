@@ -1,0 +1,82 @@
+services:
+  
+  traefik:
+    image: ${TRAEFIK_IMAGE:-traefik:v2.11.31}
+    container_name: the-machine-traefik
+    restart: unless-stopped
+    command:
+      - --configFile=/etc/traefik/traefik.yml
+    ports:
+      - "${TRAEFIK_HTTP_PORT}:80"
+      - "${TRAEFIK_DASHBOARD_PORT}:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./traefik/traefik.yml:/etc/traefik/treafik.yml:ro
+    networks:
+      - public
+    labels:
+      - traefik.enable=false
+  
+  redis:
+      image: ${REDIS_IMAGE:-redis:7-alpine}
+      container_name: ${COMPOSE_PROJECT_NAME:-dev-stack}-redis
+      restart: unless-stopped
+      command: redis-server --appendonly yes
+      ports:
+        - "${REDIS_PORT:-6382}:6379"
+      volumes:
+        - redis-data:/data
+      healthcheck:
+        test: ["CMD", "redis-cli", "ping"]
+        interval: 10s
+        timeout: 5s
+        retries: 5
+      networks:
+        - private
+   
+  the-machine-db:
+    container_name: the-machine-db
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB:
+      POSTGRES_USER:
+      POSTGRES_PASSWORD:
+    ports:
+      - "${DB_PORT:-5434}:5432"
+
+    volumes:
+      - the-machine-db-data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+
+  the-machine-backend:
+    image: the-machine-backend
+    restart: unless-stopped
+    build:
+      dockerfile: Dockerfile
+    env_file:
+      - .env
+    depends_on:
+      the-machine-db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - public
+      - private
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.the-machine-api.rule=Host(`${HOSTNAME:-themachine.localhost}`)
+
+networks:
+  public:
+    name: public
+  private:
+    name: private
+    internal: false
+
+volumes:
+  redis-data:
+  the-machine-db-data:
